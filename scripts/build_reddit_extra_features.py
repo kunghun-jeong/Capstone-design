@@ -31,6 +31,7 @@ SOURCES = {
     "finbert": ("data/interim/reddit_2021/sentiment_scores.parquet", "data/processed/reddit_2021/ticker_day_sentiment.parquet"),
     "mix": ("data/interim/reddit_2021/socbert_heads/scores_mix.parquet",
             "data/processed/reddit_2021_socbert/mix/ticker_day_sentiment.parquet"),
+    "ft": ("data/interim/reddit_2021/socbert_ft/scores_ft.parquet", "data/processed/reddit_2021_socbert/ft/ticker_day_sentiment.parquet"),
 }
 OUT_DIR = REPO_ROOT / "data/processed/reddit_2021_extra"
 

@@ -37,6 +37,7 @@ from capstone.models.model_b.seq_models import block_bootstrap_ci  # noqa: E402
 SOURCES = {
     "finbert": ("data/processed/reddit_2021/ticker_day_sentiment.parquet", "data/processed/reddit_2021_extra/finbert.parquet"),
     "mix": ("data/processed/reddit_2021_socbert/mix/ticker_day_sentiment.parquet", "data/processed/reddit_2021_extra/mix.parquet"),
+    "ft": ("data/processed/reddit_2021_socbert/ft/ticker_day_sentiment.parquet", "data/processed/reddit_2021_extra/ft.parquet"),
 }
 EXTRA = ["sent_d5", "sent_ewm5", "att_spike", "sent_std", "sent_disagree", "pos_net5", "pos_n5"]
 UNC_CS = ["a_width_rel"]          # 종목마다 다른 값 → 날짜별 z

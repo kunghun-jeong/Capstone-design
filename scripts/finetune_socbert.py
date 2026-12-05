@@ -97,7 +97,7 @@ def stage_train() -> None:
     print(f"학습 {len(train):,} (분포 {train['y'].value_counts().sort_index().tolist()}), Reddit 시간 검증 {len(rva):,}, zeroshot {len(zs):,}", flush=True)
     dev = device()
     tok = AutoTokenizer.from_pretrained(MODEL, revision=rev)
-    model = AutoModelForSequenceClassification.from_pretrained(MODEL, revision=rev, num_labels=3).to(dev)
+    model = AutoModelForSequenceClassification.from_pretrained(MODEL, revision=rev, num_labels=3, attn_implementation="eager").to(dev)
     n_layers = model.config.num_hidden_layers
     for name, p in model.named_parameters():
         p.requires_grad = name.startswith("classifier") or any(f"encoder.layer.{i}." in name for i in range(n_layers - N_TRAIN_LAYERS, n_layers))
