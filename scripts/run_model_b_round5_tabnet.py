@@ -175,23 +175,55 @@ def evaluate_pop(U, X, y, day, tgt, hpo_idx, n_jobs):
     return np.array(Parallel(n_jobs=n_jobs)(delayed(fitness)(decode(u), X, y, day, tgt, hpo_idx) for u in U))
 
 
-def run_random(X, y, day, tgt, hpo_idx, budget, n_jobs, seed=0):
+def ckpt_load(path: Path):
+    import pickle
+    return pickle.loads(path.read_bytes()) if path.exists() else None
+
+
+def ckpt_save(path: Path, obj) -> None:
+    import pickle
+    tmp = path.with_suffix(".tmp")
+    tmp.write_bytes(pickle.dumps(obj))
+    tmp.replace(path)
+
+
+def run_random(X, y, day, tgt, hpo_idx, budget, n_jobs, seed=0, ckpt: Path | None = None, chunk=POP):
+    """무작위 탐색. chunk개씩 평가하고 중간 결과를 저장한다(중단 후 이어서 실행)."""
     U = np.random.default_rng(seed).random((budget, len(SPACE)))
-    fit = evaluate_pop(U, X, y, day, tgt, hpo_idx, n_jobs)
+    st = (ckpt_load(ckpt) if ckpt else None) or {"fit": []}
+    while len(st["fit"]) < budget:
+        lo = len(st["fit"])
+        st["fit"] += list(evaluate_pop(U[lo:lo + chunk], X, y, day, tgt, hpo_idx, n_jobs))
+        if ckpt:
+            ckpt_save(ckpt, st)
+        print(f"    random {len(st['fit'])}/{budget}", flush=True)
+    fit = np.array(st["fit"])
     log = [dict(method="random", eval=i, fitness=float(fit[i]), **decode(U[i])) for i in range(budget)]
     return decode(U[int(np.argmax(fit))]), float(fit.max()), log
 
 
-def run_hgs(X, y, day, tgt, hpo_idx, budget, pop, n_jobs, seed=0):
-    """Hunger Games Search(Yang et al. 2021), [0,1]^d에서 비용 = −적합도를 최소화."""
-    rng = np.random.default_rng(seed)
+def run_hgs(X, y, day, tgt, hpo_idx, budget, pop, n_jobs, seed=0, ckpt: Path | None = None):
+    """Hunger Games Search(Yang et al. 2021), [0,1]^d에서 비용 = −적합도를 최소화. 세대마다 상태를 저장한다."""
+    st = ckpt_load(ckpt) if ckpt else None
     d, T = len(SPACE), budget // pop
-    U = rng.random((pop, d))
-    hungry = np.zeros(pop)
-    cost = -evaluate_pop(U, X, y, day, tgt, hpo_idx, n_jobs)
-    log = [dict(method="hgs", eval=i, gen=0, fitness=float(-cost[i]), **decode(U[i])) for i in range(pop)]
-    best_u, best_c = U[np.argmin(cost)].copy(), float(cost.min())
-    for t in range(1, T):
+    if st is None:
+        rng = np.random.default_rng(seed)
+        U = rng.random((pop, d))
+        hungry = np.zeros(pop)
+        cost = -evaluate_pop(U, X, y, day, tgt, hpo_idx, n_jobs)
+        log = [dict(method="hgs", eval=i, gen=0, fitness=float(-cost[i]), **decode(U[i])) for i in range(pop)]
+        best_u, best_c, t0 = U[np.argmin(cost)].copy(), float(cost.min()), 1
+    else:
+        rng = np.random.default_rng(); rng.bit_generator.state = st["rng"]
+        U, hungry, cost, log, best_u, best_c, t0 = st["U"], st["hungry"], st["cost"], st["log"], st["best_u"], st["best_c"], st["t"]
+
+    def save(t_next):
+        if ckpt:
+            ckpt_save(ckpt, dict(rng=rng.bit_generator.state, U=U, hungry=hungry, cost=cost, log=log, best_u=best_u, best_c=best_c, t=t_next))
+        print(f"    hgs 세대 {t_next}/{T}", flush=True)
+    if st is None:
+        save(1)
+    for t in range(t0, T):
         bf, wf = cost.min(), cost.max()
         xb = U[np.argmin(cost)].copy()
         for i in range(pop):
@@ -219,6 +251,7 @@ def run_hgs(X, y, day, tgt, hpo_idx, budget, pop, n_jobs, seed=0):
         log += [dict(method="hgs", eval=t * pop + i, gen=t, fitness=float(-cost[i]), **decode(U[i])) for i in range(pop)]
         if cost.min() < best_c:
             best_c, best_u = float(cost.min()), U[np.argmin(cost)].copy()
+        save(t + 1)
     return decode(best_u), -best_c, log
 
 
@@ -295,12 +328,28 @@ def main() -> None:
     tasks = {"T1": (f["y1"].to_numpy("float32"), f["real_ret"].to_numpy()), "T2": (f["y2"].to_numpy("float32"), f["abs_e"].to_numpy())}
     gidx = {g: [ALL.index(c) for c in cols] for g, cols in GROUPS.items()}
 
+    # 체크포인트: 단계마다 결과를 저장하고, 다시 실행하면 끝난 단계는 건너뛴다(중단 후 이어서 실행).
+    ck = out_dir / "ckpt"
+    ck.mkdir(exist_ok=True)
+
+    def cached(name, fn):
+        path = ck / f"{name}.pkl"
+        got = ckpt_load(path)
+        if got is None:
+            got = fn()
+            ckpt_save(path, got)
+        else:
+            print(f"    {name}: 저장된 결과 사용", flush=True)
+        return got
+
     hpo_log, chosen, preds, shares = [], {}, f[["day", "ticker", "real_ret", "pred_ret", "residual"]].copy(), {}
     for task, (y, tgt) in tasks.items():
         t0 = time.time()
-        r_best, r_fit, r_log = run_random(X_all, y, day, tgt, hpo_idx, budget, args.n_jobs)
-        h_best, h_fit, h_log = run_hgs(X_all, y, day, tgt, hpo_idx, budget, pop, args.n_jobs)
-        d_fit = fitness(DEFAULT, X_all, y, day, tgt, hpo_idx)
+        r_best, r_fit, r_log = cached(f"{task}_random", lambda: run_random(X_all, y, day, tgt, hpo_idx, budget, args.n_jobs,
+                                                                           ckpt=ck / f"{task}_random_progress.pkl"))
+        h_best, h_fit, h_log = cached(f"{task}_hgs", lambda: run_hgs(X_all, y, day, tgt, hpo_idx, budget, pop, args.n_jobs,
+                                                                     ckpt=ck / f"{task}_hgs_progress.pkl"))
+        d_fit = cached(f"{task}_default_fit", lambda: fitness(DEFAULT, X_all, y, day, tgt, hpo_idx))
         hpo_log += [dict(task=task, **r) for r in r_log + h_log] + [dict(task=task, method="default", fitness=d_fit, **DEFAULT)]
         chosen[task] = {"default": DEFAULT, "random": r_best, "hgs": h_best,
                         "inner_fitness": {"default": d_fit, "random": r_fit, "hgs": h_fit}}
@@ -312,11 +361,12 @@ def main() -> None:
         runs = {"default": (DEFAULT, X_all), "random": (r_best, X_all), "hgs": (h_best, X_all),
                 "notext": (h_best, X_nt), "placebo": (h_best, X_pl)}
         for name, (prm, X) in runs.items():
-            pr, mk = final_tabnet(prm, X, y, day, folds, valid, args.n_jobs, seeds)
+            pr, mk = cached(f"{task}_final_{name}", lambda: final_tabnet(prm, X, y, day, folds, valid, args.n_jobs, seeds))
             preds[f"{task}|{name}"] = pr
             if name in ("hgs", "placebo", "random", "default"):
                 shares[(task, name)] = {g: np.nansum(mk[:, ix], axis=1) for g, ix in gidx.items()}
-        preds[f"{task}|xgboost"] = final_xgb(X_all, y, folds, valid, seeds)
+            print(f"    {task} 최종 {name} 완료", flush=True)
+        preds[f"{task}|xgboost"] = cached(f"{task}_final_xgboost", lambda: final_xgb(X_all, y, folds, valid, seeds))
         print(f"[{task}] 최종 학습 {time.time() - t0:.0f}s", flush=True)
 
     if args.smoke:
