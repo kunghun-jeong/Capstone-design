@@ -45,7 +45,7 @@ src/capstone/
   features/
     sentiment/               #   Reddit FinBERT 감성: 글 단위 점수, 종목·일 집계(z, 언급량×감성)
   models/model_a/            # 비어 있음 (모델 A 코드는 notebooks/modelA_predict.ipynb)
-  models/model_b/            # 비어 있음 (모델 B 학습 코드 예정)
+  models/model_b/            # 모델 B 실험 코드: experiment.py(walk-forward 평가), temporal.py(시간 특징·대조군), bilstm.py(하이브리드 BiLSTM)
   backtest/                  # 비어 있음
   eval/                      # 비어 있음
 notebooks/                    # 탐색/실험용 노트북
