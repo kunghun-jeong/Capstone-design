@@ -47,7 +47,7 @@ src/capstone/
   models/model_a/            # 비어 있음 (모델 A 코드는 notebooks/modelA_predict.ipynb)
   models/model_b/            # 모델 B 실험 코드: experiment.py(walk-forward 평가), temporal.py(시간 특징·대조군), bilstm.py(하이브리드 BiLSTM)
   backtest/                  # 비어 있음
-  eval/                      # 비어 있음
+  eval/                      # conditional.py: 조건(실적 전후·언급량 급증·종목 등)별 성능, 조건 간 격차 검정, 동적 앙상블 전제 점검
 notebooks/                    # 탐색/실험용 노트북
 scripts/                      # CLI 진입점 (fetch_*, preprocess_*, score_news_sentiment, score_reddit_sentiment)
 tests/                        # pytest, src/ 구조 미러링
