@@ -53,7 +53,8 @@ src/capstone/
     sentiment/               #   Reddit FinBERT 감성: 글 단위 점수, 종목·일 집계(z, 언급량×감성)
   models/model_a/            # 비어 있음 (모델 A 코드는 notebooks/modelA_predict.ipynb)
   models/model_b/            # 모델 B 실험 코드: experiment.py(walk-forward 평가), temporal.py(시간 특징·대조군), bilstm.py(하이브리드 BiLSTM),
-                             #   seq_models.py(2차 실험 RNN·Prophet), finbert_sequence_prophet.py(피처 11개 RNN·LSTM·GRU·Prophet)
+                             #   seq_models.py(2차 실험 RNN·Prophet), finbert_sequence_prophet.py(피처 11개 RNN·LSTM·GRU·Prophet),
+                             #   finbert_des.py(시퀀스 실험 예측의 동적 앙상블 선택)
   backtest/                  # 비어 있음
   eval/                      # conditional.py: 조건(실적 전후·언급량 급증·종목 등)별 성능, 조건 간 격차 검정, 동적 앙상블 전제 점검
 notebooks/                    # 탐색/실험용 노트북

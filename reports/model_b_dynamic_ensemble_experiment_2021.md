@@ -4,6 +4,8 @@
 모델별 예측, 하이퍼파라미터 탐색 실행), `news_full.parquet`, Reddit FinBERT 종목·일 피처 `ticker_day_sentiment.parquet`, `modelA_full.csv`이며
 데이터는 레포에 없다. 이 문서는 집계 지표만 담고 있으며 Reddit·뉴스 원문은 없다.
 집계 표(`summary`, `compare`, `per_fold`, `sensitivity`, `picks`)는 `reports/model_b_finbert_des/`에 있다.
+레포 코드는 `scripts/run_model_b_finbert_des.py`이며, 후보 예측으로 `scripts/run_model_b_finbert_sequence_prophet.py`의 출력(`des_input.parquet`)을,
+뉴스 입력으로 원본 전처리 산출물 `news_features.parquet`을 쓴다(이 문서의 노트북은 근사 피처를 썼다).
 
 ## 질문
 [FinBERT 시퀀스·Prophet 실험](model_b_finbert_sequence_prophet_experiment_2021.md)의 모델들은 하나씩 쓰면 모델 A 단독보다 확실히 나은 것이 없었다.
