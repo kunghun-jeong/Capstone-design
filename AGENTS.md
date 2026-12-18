@@ -17,7 +17,8 @@
 ```
 
 - **모델 A (정형 데이터)**: 공개 사전학습 시계열 모델 **Chronos-2**(가격·거래량 + 매크로를 외부 변수로 입력).
-  코드는 `notebooks/modelA_predict.ipynb`(Colab 노트북)이고 데이터는 레포에 없다. 출력은 CSV(`date, ticker, target_date, close, real_ret, pred_ret,
+  코드는 `src/capstone/models/model_a/chronos2.py` + `scripts/run_model_a_chronos2.py`(모델 B 입력 파일 생성)이고,
+  평가·비교 모델은 `notebooks/modelA_*.ipynb`(Colab 노트북)에 있다. 데이터는 레포에 없다. 출력은 CSV(`date, ticker, target_date, close, real_ret, pred_ret,
   pred_q10, pred_q90, residual`)로 받는다. `date`가 예측을 만든 시점 t, `target_date`가 t+3 거래일이다.
 - **모델 B (텍스트 데이터)**: 뉴스·Reddit의 종목별 **언급량과 감성의 "평소 대비 편차"** 및 둘의 곱을 입력으로
   ε를 예측한다. 뉴스:Reddit은 50:50이되 글 하나당 가중치는 글 수에 반비례(설계 합의, 아직 미구현).
@@ -27,6 +28,7 @@
 
 Python 생태계. 지금 쓰는 것: pandas·pyarrow(parquet), `pandas_market_calendars`(NYSE 거래일), PyTorch(CPU판으로
 충분) + transformers(FinBERT 감성), pytest. 모델 B는 선형 모델(릿지)로 탐색했고 GBDT·MLflow는 아직 쓰지 않는다.
+모델 A는 chronos-forecasting(Chronos-2)과 yfinance(주가·ETF)를 쓴다.
 **아직 미확정:** 패키지 버전 고정, 패키지 매니저(지금은 pip + `requirements.txt`).
 
 ## Directory structure
@@ -44,16 +46,16 @@ src/capstone/
     reddit_preprocessing/    #   Reddit: 같은 방식의 전처리
   features/
     sentiment/               #   Reddit FinBERT 감성: 글 단위 점수, 종목·일 집계(z, 언급량×감성)
-  models/model_a/            # 비어 있음 (모델 A 코드는 notebooks/modelA_predict.ipynb)
+  models/model_a/            # chronos2.py: Chronos-2로 모델 B 입력(modelA_full.csv) 예측 (평가·비교 모델은 notebooks/modelA_*.ipynb)
   models/model_b/            # 모델 B 실험 코드: experiment.py(walk-forward 평가), temporal.py(시간 특징·대조군), bilstm.py(하이브리드 BiLSTM)
   backtest/                  # 비어 있음
   eval/                      # conditional.py: 조건(실적 전후·언급량 급증·종목 등)별 성능, 조건 간 격차 검정, 동적 앙상블 전제 점검
 notebooks/                    # 탐색/실험용 노트북
-scripts/                      # CLI 진입점 (fetch_*, preprocess_*, score_news_sentiment, score_reddit_sentiment)
+scripts/                      # CLI 진입점 (fetch_*, preprocess_*, score_news_sentiment, score_reddit_sentiment, run_model_a_chronos2, run_model_b_*)
 tests/                        # pytest, src/ 구조 미러링
 ```
 
-코드가 있는 곳은 `data/` 아래뿐이고 나머지는 빈 스캐폴드(`__init__.py`/`.gitkeep`)다. 새 코드를 넣을 때 위 목록과
+`backtest/`는 아직 빈 스캐폴드(`__init__.py`)다. 새 코드를 넣을 때 위 목록과
 실제가 어긋나면 이 섹션도 같이 고칠 것.
 
 ## Setup
@@ -76,6 +78,7 @@ API 키는 레포 루트 `.env`에 둔다 (커밋 금지): `APCA_API_KEY_ID`, `A
 | 수집 | `python scripts/fetch_alpaca_news.py --help`, `fetch_massive_news.py`, `fetch_reddit.py` (모두 `--symbols`로 티커 지정 가능) |
 | 뉴스 전처리 | `python scripts/preprocess_news.py` → `python scripts/score_news_sentiment.py` |
 | Reddit 전처리 | `python scripts/preprocess_reddit.py` → `python scripts/score_reddit_sentiment.py` |
+| 모델 A 예측 | `python scripts/run_model_a_chronos2.py` → `data/processed/model_a/modelA_full.csv`(모델 B 입력). 전체 구간은 CPU로 약 1시간, `--inputs`로 저장된 입력 재사용 |
 | Run tests | `python -m pytest` |
 | Lint / format | TBD |
 | Type-check (if applicable) | TBD (사용한다면) |
