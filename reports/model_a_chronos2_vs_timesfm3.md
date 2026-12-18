@@ -2,6 +2,7 @@
 
 재현: Colab 노트북 `notebooks/modelA_chronos2_vs_timesfm3.ipynb` (T4 GPU). 가격·매크로는 실행 시점에
 yfinance와 미국 재무부 사이트에서 받으며 데이터는 레포에 없다. 이 문서의 수치는 데이터를 2026-11-13까지 받은 실행 1회의 결과다.
+메인 모델(Chronos-2 | price+volume+macro)의 모델 B 입력 파일 `modelA_full.csv`는 레포 코드 `scripts/run_model_a_chronos2.py`로도 만든다(같은 계산, 평가·비교 모델은 노트북에만 있음).
 
 ## 배경
 모델 A 팀은 기존 모델 A인 Chronos-2와 2026년 8월 공개된 TimesFM-3.0을 같은 조건에서 비교해 더 나은 쪽을 모델 A로 쓰기로 했다.
