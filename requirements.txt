@@ -12,3 +12,5 @@ transformers
 scikit-learn
 xgboost
 scipy
+chronos-forecasting>=2.0
+yfinance
