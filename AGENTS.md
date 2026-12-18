@@ -25,8 +25,15 @@
 
 ## Stack
 
-Python 생태계. 지금 쓰는 것: pandas·pyarrow(parquet), `pandas_market_calendars`(NYSE 거래일), PyTorch(CPU판으로
-충분) + transformers(FinBERT 감성), pytest. 모델 B는 선형 모델(릿지)로 탐색했고 GBDT·MLflow는 아직 쓰지 않는다.
+Python 생태계. 의존성은 `requirements.txt`에 적고, FinBERT 감성 점수용 torch·transformers 버전 고정은
+`requirements-sentiment.txt`에 따로 둔다.
+
+- **데이터·전처리:** pandas·pyarrow(parquet), `pandas_market_calendars`(NYSE 거래일)
+- **감성:** PyTorch + transformers(FinBERT). 추론은 CPU판으로 충분하다.
+- **모델 B·평가:** scikit-learn(릿지·MLP), XGBoost, PyTorch(RNN·LSTM·GRU), Prophet(종목별 시계열), scipy(통계 검정).
+- **테스트:** pytest (CI가 `requirements.txt` 설치 후 실행)
+
+**아직 안 씀:** MLflow 등 실험 추적 도구.
 **아직 미확정:** 패키지 버전 고정, 패키지 매니저(지금은 pip + `requirements.txt`).
 
 ## Directory structure
@@ -45,7 +52,8 @@ src/capstone/
   features/
     sentiment/               #   Reddit FinBERT 감성: 글 단위 점수, 종목·일 집계(z, 언급량×감성)
   models/model_a/            # 비어 있음 (모델 A 코드는 notebooks/modelA_predict.ipynb)
-  models/model_b/            # 모델 B 실험 코드: experiment.py(walk-forward 평가), temporal.py(시간 특징·대조군), bilstm.py(하이브리드 BiLSTM)
+  models/model_b/            # 모델 B 실험 코드: experiment.py(walk-forward 평가), temporal.py(시간 특징·대조군), bilstm.py(하이브리드 BiLSTM),
+                             #   seq_models.py(2차 실험 RNN·Prophet), finbert_sequence_prophet.py(피처 11개 RNN·LSTM·GRU·Prophet)
   backtest/                  # 비어 있음
   eval/                      # conditional.py: 조건(실적 전후·언급량 급증·종목 등)별 성능, 조건 간 격차 검정, 동적 앙상블 전제 점검
 notebooks/                    # 탐색/실험용 노트북
