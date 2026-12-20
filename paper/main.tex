@@ -1,0 +1,679 @@
+% Capstone Design (SWE3028) — Final Technical Report, research-team format (IEEE conference, 2-column)
+% 제출 파일명: Team6_Technical_Report.pdf  (팀 번호 6은 Bi-Weekly_Report-2_Team6.docx 파일명 기준 추정 — 확인 필요)
+% 빌드: Overleaf에 main.tex + refs.bib 업로드 (pdfLaTeX). 그림은 레포 reports/figures/ 에서 figures/ 로 복사.
+% 표시 규칙: \TODO{...} = 아직 채울 내용(빨간 글씨로 PDF에 보임), \CHECK{...} = 수치·사실 재확인 필요.
+% 숫자는 모두 레포 reports/*.md 에서 옮긴 값. 바꾸면 출처 리포트도 같이 확인할 것.
+
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\TODO}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\CHECK}[1]{\textcolor{orange}{[CHECK: #1]}}
+\newcommand{\figplaceholder}[1]{\fbox{\parbox[c][3.2cm][c]{0.92\columnwidth}{\centering\small #1}}}
+\newcommand{\IC}{\mathrm{IC}}
+
+\begin{document}
+
+% ---------------------------------------------------------------------------
+% 제목 후보 (하나 고르기)
+%  (a) Does Investor Text Improve a Time-Series Foundation Model? A Leakage-Controlled Study of News and Reddit Signals for AI-Sector Stock Ranking
+%  (b) Text Signals Do Not Lead Prices: A Pre-Registered Evaluation of News and Reddit Sentiment on Top of Chronos-2
+% ---------------------------------------------------------------------------
+\title{Does Investor Text Improve a Time-Series Foundation Model?\\
+A Leakage-Controlled Study of News and Reddit Signals for AI-Sector Stock Ranking}
+
+% 수업 템플릿 요구: 팀원 전체 이름 + 학번 + 역할. 역할은 끝의 Team Contributions 표에도 적음.
+\author{
+% 영문 이름은 Bi-Weekly_Report-2_Team6.docx 표기 기준(Kim Junggil, Seo Minkyoung, Guk Dahye, Jeong Kung hun).
+\IEEEauthorblockN{Kunghun Jeong, Junggil Kim, Dahye Guk, Minkyoung Seo}
+\IEEEauthorblockA{\textit{Team 6}, Capstone Design Project (SWE3028)\\
+Sungkyunkwan University, Suwon, Korea\\
+Student IDs: 2024313616, 2022316105, 2024315748, 2021315811\\
+Advisor: Prof. Tamer Abuhmed}
+}
+
+\maketitle
+
+% ===========================================================================
+\begin{abstract}
+% 150~250 words. 아래는 초안 — 본문 숫자가 바뀌면 같이 고칠 것.
+Text-derived investor sentiment is widely believed to carry information that price-based models miss.
+We test this belief in a setting designed to avoid the usual sources of optimism.
+For ten AI-sector stocks (2021-01 to 2026-09), a time-series foundation model with macroeconomic covariates
+(Chronos-2) forecasts 3-day returns (Model~A), and a second model (Model~B) predicts Model~A's residual from
+news and Reddit text; the final forecast is their sum.
+Across more than 230 configurations---FinBERT and fine-tuned SocBERT sentiment, sentence embeddings,
+recurrent and Prophet models, and three methods adapted from prior work by our advisor's group
+(a hybrid BiLSTM, a metaheuristic-tuned TabNet, and dynamic ensemble selection)---evaluated with
+walk-forward splits, purging, pre-registration, and block-bootstrap intervals, no configuration
+met our pre-specified criterion for improving the cross-sectional information coefficient (IC) of
+Model~A alone (0.0387). The only interval that excluded zero (a tabular control with ticker identity,
+$\Delta\IC = +0.016$) did not replicate across sources or periods, and a superior-predictive-ability
+test over the 226 configurations of the exploration rounds gives $p = 0.98$.
+A pre-registered lead--lag test explains the null: Reddit sentiment tracks the past 3-day return
+(IC $+0.087$) but not the next 3-day return ($-0.003$), and the volatility information it carries is
+already contained in price-based controls. With 866 test days, effects smaller than $\Delta\IC \approx 0.02$
+cannot be detected, so we report a bounded negative result rather than proof of no effect.
+\end{abstract}
+
+\begin{IEEEkeywords}
+stock return prediction, investor sentiment, Reddit, FinBERT, time-series foundation model, Chronos-2,
+walk-forward evaluation, pre-registration, negative result
+\end{IEEEkeywords}
+
+% ===========================================================================
+\section{Introduction}
+% 분량 목표: 0.75쪽.  (수업 템플릿의 Motivation / Proposal and Goal / Existing Approaches 를 여기서 다룸)
+
+\subsection{Motivation}
+Stock prices are not fully explained by price history and macroeconomic variables alone: investors' expectations,
+attention, and disagreement, expressed in financial news and social media discussion, may carry information that a
+purely numerical model misses. This seems especially plausible for the AI sector, where public attention and retail
+discussion around large technology and semiconductor companies expanded sharply after 2021--2022, with heavy daily
+discussion on investing forums such as r/wallstreetbets.
+
+Testing this requires a second model that predicts what a strong price-based forecaster still gets wrong, using only
+text (Section~\ref{sec:problem}), and testing it against prior, mostly positive, reports of text-based alpha in
+finance. Several of those reports are vulnerable to problems that are easy to introduce without noticing in
+time-ordered financial data: random train/test splits that let information from overlapping multi-day return windows
+leak from test into training; reporting only the best of many tried feature/model combinations without correcting for
+how many were tried; and no out-of-sample check fixed \emph{before} the best configuration was chosen. We designed our
+evaluation specifically to avoid each of these (Section~\ref{sec:protocol}), and we report what we found, including
+when it does not confirm our hypothesis.
+
+\subsection{Hypothesis and Goal}
+We test one pre-registered hypothesis, \textbf{H1}: adding a text-based Model~B that predicts Model~A's residual
+return increases the daily cross-sectional Spearman information coefficient (IC) of the combined forecast
+$\hat r = \hat r^{A} + \hat\varepsilon^{B}$ over Model~A alone (Eqs.~\ref{eq:final}--\ref{eq:dic}), by a margin large
+enough that the 95\% interval of $\Delta\IC$ excludes zero. Our goal is not to build a single best model but to test
+H1 as rigorously as our data allow, across a wide range of text representations and learners, and to report a
+well-characterized result whether or not it is positive.
+
+\subsection{Contributions}
+\begin{enumerate}
+  \item \textbf{A bounded negative result under strict evaluation.} We test H1 across more than 230 Model~B
+        configurations --- three sentiment representations (FinBERT, fine-tuned SocBERT, sentence embeddings), six
+        learners (Ridge, XGBoost, MLP, RNN/LSTM/GRU, Prophet), and three architectures adapted from our advisor's
+        prior work --- under purged walk-forward splits, pre-registration from round~2 onward, and a
+        superior-predictive-ability (SPA) test over the 226 systematically explored configurations ($p=0.98$). None
+        meets our pre-specified success criterion.
+  \item \textbf{A mechanism for the null.} A pre-registered lead--lag test shows Reddit sentiment correlates with the
+        \emph{past} 3-day return far more than with the \emph{next} 3-day return, and the volatility information
+        Reddit mention volume carries is largely already present in price-based controls
+        (Section~\ref{sec:results-mechanism}).
+  \item \textbf{Detection limits, stated explicitly.} With 866 test days, the standard error of $\Delta\IC$ is
+        $\approx 0.010$, so only effects of $\Delta\IC \gtrsim 0.02$ are detectable at 95\% confidence; we report this
+        bound rather than treating a non-significant estimate as proof of no effect.
+  \item \textbf{Lessons from transferring published architectures to a weak-signal, time-ordered task.} We adapt a
+        hybrid BiLSTM, a metaheuristic-tuned TabNet, and dynamic ensemble selection (DES) from our advisor's prior
+        work in other domains, document every deviation needed to make them safe for time-ordered financial data, and
+        show a case (DES) whose comparison against simple baselines reverses between two feature-set versions of the same method ---
+        a caution against treating a single run as stable (Section~\ref{sec:adapted}).
+\end{enumerate}
+
+% ===========================================================================
+\section{Related Work}
+% 분량 목표: 0.5쪽. 수업 요구: 참고문헌 최소 10개.
+\subsection{Text sentiment and stock returns}
+Antweiler and Frank~\cite{antweiler2004} find that stock message-board posting volume predicts next-day
+\emph{volatility} more reliably than returns, with an association to direction that is small and inconsistent across
+boards. Tetlock~\cite{tetlock2007} shows that pessimism in a financial-news column predicts a short-lived downward
+price pressure that partly reverses within days, consistent with sentiment acting through a slower or noisier channel
+than same-day price information. Bollen et al.~\cite{bollen2011} report that an aggregate Twitter mood signal improves
+same-day directional accuracy for the Dow Jones index in a small, single-market sample. Our results
+(Section~\ref{sec:results-mechanism}) are consistent with the first two: Reddit sentiment and mention volume in our
+data correlate far more with the \emph{past} than the \emph{future} 3-day return, and the volatility information
+mention volume carries is largely subsumed by price-based controls (round~4, Section~\ref{sec:adapted}).
+
+\subsection{Financial and social-media language models}
+We score sentiment with FinBERT~\cite{araci2019finbert}, a BERT model fine-tuned on financial text, and in later
+rounds with a SocBERT~\cite{guo2023socbert} checkpoint further fine-tuned on a small hand-labeled sample of our own
+Reddit posts. For embedding-based representations we use all-MiniLM-L6-v2, a distilled Sentence-BERT
+model~\cite{reimers2019sbert,wang2020minilm}, chosen for its small size and fast inference at our text volume.
+
+\subsection{Time-series foundation models}
+Model~A is Chronos-2~\cite{ansari2025chronos2}, a zero-shot forecaster in the Chronos family~\cite{ansari2024chronos}
+that natively accepts past and future covariates, letting us supply macroeconomic variables alongside price history
+without task-specific fine-tuning. We also evaluated TimesFM-3.0~\cite{das2024timesfm}, released in August 2026 with
+native multivariate and covariate support, as a candidate replacement (Section~\ref{sec:model-a}).
+
+\subsection{Hybrid, attentive, and dynamic-ensemble models}
+Three of our Model~B architectures (Section~\ref{sec:adapted}) follow prior work from our advisor's group, applied
+here to a different domain. A hybrid BiLSTM with deep-feature and multi-task-regression learners (DFBL/MRBL) was
+proposed for Alzheimer's progression from multimodal clinical visit sequences~\cite{abuhmed2021kbs}; we substitute
+per-source daily text sequences for per-modality clinical visit sequences. Metaheuristic hyperparameter tuning of
+TabNet~\cite{arik2021tabnet} was proposed for dust-hazard susceptibility mapping~\cite{razavi2024tabnet} using the
+hunger games search algorithm~\cite{yang2021hgs}; we substitute our tabular price/text features for their
+environmental covariates. Dynamic ensemble selection (DES)~\cite{cruz2018des} chooses, per test instance, which of
+several trained models to trust based on their recent competence on similar instances; we adapt
+VisionDES~\cite{juraev2026visiondes}, designed for adversarially robust image classification, and a related
+formulation for neonatal ICU mortality~\cite{juraev2022des}, to a time-ordered regression/ranking setting
+(Section~\ref{sec:des}). The subgroup robustness framework of~\cite{bashir2026trustworthy} motivates our conditional
+analysis (Section~\ref{sec:adapted}), which asks whether any Model~B method is reliably better in specific,
+identifiable conditions rather than only on average.
+
+\subsection{Evaluation pitfalls in financial prediction}
+Overlapping return windows create a specific look-ahead risk: if 3-day returns at $t$ and $t+1$ share two of three
+days, a model trained on $t+1$ can implicitly see information correlated with the still-unrealized outcome at $t$
+unless training and test windows are purged~\cite{lopezdeprado2018}. Testing many feature/model combinations and
+reporting only the best inflates the apparent significance of that result; the reality-check and
+superior-predictive-ability (SPA) tests of White~\cite{white2000} and Hansen~\cite{hansen2005spa} correct for this by
+comparing the best observed statistic to its distribution under the null across all tested alternatives, which we use
+in Section~\ref{sec:results-mechanism}.
+
+% ===========================================================================
+\section{Problem Formulation}
+\label{sec:problem}
+% 분량 목표: 0.3쪽. 우리가 정의한 것만 수식으로.
+
+Let $i \in \{1,\dots,10\}$ index stocks and $t$ index trading days. The target is the simple 3-day return
+$r_{i,t+3} = P_{i,t+3}/P_{i,t} - 1$, known only after the close of day $t+3$.
+Model~A produces $\hat r^{A}_{i,t}$ from information available at the close of day $t$, and we write
+\begin{equation}
+  r_{i,t+3} = \hat r^{A}_{i,t} + \varepsilon_{i,t}.
+  \label{eq:decomp}
+\end{equation}
+Model~B uses only text-derived features $x_{i,t}$ to predict the residual,
+$\hat\varepsilon^{B}_{i,t} = f_{\theta}(x_{i,\le t})$, and the final forecast is
+\begin{equation}
+  \hat r_{i,t} = \hat r^{A}_{i,t} + \hat\varepsilon^{B}_{i,t}.
+  \label{eq:final}
+\end{equation}
+% 주의: B의 입력에 A 출력을 넣지 않는다(AGENTS.md 기준). ε=real−A 라서 A를 넣으면 기계적 착시가 생김(11-05 관찰, corr(ε,A)=−0.30).
+Because only the ranking across stocks matters for a long--short use case, the primary metric is the
+daily cross-sectional Spearman information coefficient
+\begin{equation}
+  \IC_t = \rho_{\mathrm{S}}\big(\{\hat r_{i,t}\}_{i=1}^{10},\ \{r_{i,t+3}\}_{i=1}^{10}\big),
+  \qquad \overline{\IC} = \frac{1}{T}\sum_{t=1}^{T}\IC_t ,
+  \label{eq:ic}
+\end{equation}
+and the quantity of interest is the improvement over Model~A,
+\begin{equation}
+  \Delta\IC = \frac{1}{T}\sum_{t=1}^{T}\left(\IC_t^{A+B} - \IC_t^{A}\right).
+  \label{eq:dic}
+\end{equation}
+H1 is supported only if the 95\% interval of $\Delta\IC$ excludes zero (Section~\ref{sec:protocol}).
+
+% ===========================================================================
+\section{Data}
+% 분량 목표: 0.5쪽 + 표 1개.
+\subsection{Universe and period}
+Ten AI-sector stocks: NVDA, AMD, MU, TSM, AVGO, MRVL (semiconductors) and MSFT, GOOGL, AMZN, META
+(hyperscalers); power-infrastructure names and SNDK were excluded. The common period of all sources is
+2021-01-04 to 2026-09-30, giving $10 \times 1{,}442 = 14{,}420$ stock-days.
+% GOOG 종가 사용(모델 A 노트북 기준) — 각주로 처리할지 결정.
+
+\subsection{Price and macro data (Model A)}
+\label{sec:data-price}
+Daily OHLCV for each ticker is downloaded from Yahoo Finance via \texttt{yfinance}. Model~A's past covariates are log
+trading volume and six macroeconomic series common to all tickers: the U.S.\ 10-year Treasury yield, the 10-year minus
+2-year yield spread, the 10-year breakeven (expected) inflation rate, 20-day realized volatility of QQQ, crude oil
+(USO), and the U.S.\ dollar (UUP). Macro series are forward-filled over non-trading days and lagged by one trading day
+before being joined to price data, so that no covariate value is used before it would have been publicly available at
+the close of the day it is attached to.
+
+\subsection{News}
+News is drawn from two APIs with overlapping coverage, Alpaca (Benzinga-sourced) and Massive, spanning 2020-10 to
+2026-11; we use only the article title and summary, not full body text. A noise filter removes likely auto-generated
+or templated articles and articles tagged with more than 10 tickers (broad roundups rather than ticker-specific news),
+leaving 177{,}267 article--ticker pairs after filtering.
+
+\subsection{Reddit}
+Reddit data is collected from seven investing-oriented subreddits (r/stocks, r/investing, r/StockMarket,
+r/Semiconductors, r/NVDA\_Stock, r/AMD\_Stock, r/wallstreetbets) using the Arctic Shift archive; the official Reddit
+API requires approval and returns at most the 1{,}000 most recent items per query, so it cannot provide historical
+data at this scale. We keep both posts and comments, giving 1{,}424{,}983 post--ticker mentions after ticker matching.
+Volume is dominated by r/wallstreetbets ($\approx$85\% of items in a 6-month pilot period), and about 64\% of items
+are posted outside regular U.S.\ market hours. Raw text is not redistributed with this report, for licensing and
+privacy reasons; only derived ticker-day features and aggregate metrics are released (Section~\ref{sec:implementation}).
+
+\subsection{Text features}
+\label{sec:data-text}
+For each source, stock, and day we compute: a mention-volume deviation (robust $z$ of $\log(1+n)$ against the
+previous 60 trading days, median/MAD, clipped at $\pm5$), a sentiment deviation (same transform of the
+daily mean sentiment), their product, and a no-text indicator. Sentiment is $p_{\mathrm{pos}} - p_{\mathrm{neg}}$ from
+FinBERT applied to the title and summary (news) or post body (Reddit), truncated at 128 tokens; from round~D1 onward,
+Reddit sentiment also uses a SocBERT checkpoint fine-tuned on a small hand-labeled sample of our own posts, which
+raised polarity classification accuracy from 0.548 to 0.683 against that sample. News features (6: mention-volume and
+sentiment deviations with missingness indicators) and Reddit features (5, with one fewer missingness indicator) are
+used both separately and concatenated (11 features) across most of the experiments in Section~\ref{sec:methods}.
+
+\begin{table}[t]
+\caption{Data summary (common period 2021-01-04 -- 2026-09-30)}
+\label{tab:data}
+\centering
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+Source & Unit & Size \\
+\midrule
+Price + macro (Model A) & stock-day & 14{,}420 \\
+News (Alpaca, Massive)  & article--ticker & 177{,}267 \\
+Reddit (7 subreddits)   & post--ticker & 1{,}424{,}983 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ===========================================================================
+\section{Methods}
+\label{sec:methods}
+% 분량 목표: 1.5쪽. 서사 순서: A → 초기 B → 임베딩 → 탐색 라운드 → (교수님 자문) → 논문 기반 3종.
+
+\subsection{Model A: Chronos-2 with macro covariates}
+\label{sec:model-a}
+Model~A is a zero-shot Chronos-2~\cite{ansari2025chronos2} forecaster: for each origin day $t$, it is given the past
+378 trading days of closing price together with the past covariates of Section~\ref{sec:data-price}, and asked to
+forecast the next 3 trading days; the point forecast $\hat r^{A}_{i,t}$ is the median of the predicted day-$(t+3)$
+closing price divided by the day-$t$ close, minus one. Model~A's mean IC is 0.019 over the full 2021--2026 series of the standalone comparison but 0.0387 over the 866-day
+walk-forward test window (2023-04 to 2026-09) used for Model~B, because the windows differ; we use the walk-forward
+value throughout this paper, and the two numbers should not be compared directly.
+We compared Chronos-2 against TimesFM-3.0~\cite{das2024timesfm}, released in August 2026 with native multivariate and
+covariate support, under identical inputs over 2021-01-04 to 2026-10-30 (14,640 stock-days). TimesFM-3.0 did not
+outperform Chronos-2: mean IC was lower over the full period (0.009 vs.\ 0.019) and effectively tied over 2024--2026
+(0.037 vs.\ 0.038). Because both models' pretraining corpora include public-attention data (Wikipedia/Wikimedia
+pageviews, and for TimesFM-3.0 also Google Trends queries) with cutoffs inside our evaluation period, we additionally
+checked for pretraining leakage by comparing IC on a potentially-overlapping segment (2021--2023) against a
+non-overlapping segment (2024--2026); for both models IC was \emph{lower}, not higher, on the potentially-overlapping
+segment (Chronos-2: $-0.000$ vs.\ $0.038$; TimesFM-3.0: $-0.018$ vs.\ $0.037$), giving no evidence that leakage
+inflates our reported performance. We retained Chronos-2 as Model~A.
+
+\subsection{Model B baseline: sentiment features with tabular learners}
+Our first Model~B (PR\,\#16) used only FinBERT: for each source (news, Reddit, and both concatenated) we fit Ridge,
+XGBoost~\cite{chen2016xgboost}, and MLP regressors on the daily sentiment and mention-volume deviations
+(Section~\ref{sec:data-text}) to predict $\varepsilon_{i,t}$ in each walk-forward training window, with a single seed
+and no hyperparameter search.
+
+\subsection{Embedding representations}
+\label{sec:embeddings}
+To test whether a single FinBERT polarity score was discarding useful information, we replaced it with sentence
+embeddings from all-MiniLM-L6-v2~\cite{reimers2019sbert,wang2020minilm} (384-dim, 128-token max) computed per
+article/post and averaged per ticker-day. We tried four representations: (i) the FinBERT score as a linear baseline;
+(ii) cosine similarity to three hand-written sets of \emph{bullish/bearish} definition sentences; (iii) similarity to
+the centroid embedding of training-window days with $\varepsilon>0$ vs.\ $\varepsilon<0$; and (iv) the raw daily-mean
+embedding fed to Ridge/MLP, with predictions calibrated to non-negative scale ($\beta \ge 0$) on a held-out slice of
+the training window.
+
+\subsection{Systematic exploration rounds}
+Between the embedding experiment and consulting our advisor, we ran seven further rounds (234 configurations;
+Table~\ref{tab:rounds}) varying: the sentiment source, including a SocBERT checkpoint fine-tuned on a small
+hand-labeled sample of our own Reddit posts (round~D1); the prediction target (cross-sectional rank vs.\ raw
+$\varepsilon$, and in round~4 the error \emph{magnitude} $|\varepsilon|$ rather than its sign); the combination rule
+(linear shrinkage, rank-based combination, event-day gating on mention spikes, author hit-rate weighting); and the
+learner, adding RNN/LSTM/GRU sequence models and per-ticker Prophet forecasters that read the same daily features as a
+short time series rather than a single cross-section. From round~2 onward we committed the design, primary metric,
+and decision rule to the repository \emph{before} running each round (pre-registration), and split test days into a
+\emph{dev} set (first four walk-forward blocks) used for any model/hyperparameter choice and a \emph{holdout} block
+(the last block) seen only once per round.
+
+\subsection{Methods adapted from the advisor's prior work}
+\label{sec:adapted}
+After the embedding and exploration rounds above failed to find a reliable signal, we consulted our advisor,
+Prof.\ Tamer Abuhmed, who suggested revisiting the problem through architectures used in his group's published work
+on other weak-signal, high-dimensional prediction tasks. We adapted four such methods below; in each case we state
+explicitly how the adaptation differs from the original paper, since several differences --- most importantly,
+replacing a random train/test split with a purged walk-forward split --- are necessary precisely because our setting
+is time-ordered financial data rather than the original papers' cross-sectional or i.i.d.\ setting. Following the
+advisor's suggestion to model the time dynamics of the text signal, we also re-ran RNN/LSTM/GRU and per-ticker
+Prophet (flat/linear) on the features of Section~\ref{sec:data-text} (news 6, Reddit 5, combined 11), alongside
+same-day Ridge/XGBoost/MLP baselines, with and without hyperparameter search (15 configurations; last row of
+Table~\ref{tab:rounds}); these models also serve as the DES candidates (Section~\ref{sec:des}).
+
+\subsubsection{Hybrid BiLSTM with DFBL/MRBL learners}
+Following \cite{abuhmed2021kbs}, each source (news, Reddit) is encoded by a two-layer BiLSTM \cite{hochreiter1997lstm} over the last
+$k \in \{5,10,20\}$ days; the module outputs are concatenated and passed through a fusion BiLSTM, combined
+with a ticker embedding, and reduced to a 16-dimensional deep feature
+\begin{align}
+  h^{n}_{i,t} &= \mathrm{BiLSTM}_{n}\big(x^{n}_{i,t-k+1:t}\big), \\
+  h^{r}_{i,t} &= \mathrm{BiLSTM}_{r}\big(x^{r}_{i,t-k+1:t}\big), \\
+  z_{i,t} &= g\big(\big[\mathrm{BiLSTM}_{f}(h^{n}_{i,t}, h^{r}_{i,t});\ e_i\big]\big),
+\end{align}
+where $n$, $r$ and $f$ denote the news, Reddit and fusion modules and $e_i$ is the ticker embedding.
+DFBL freezes this backbone (trained to predict $\varepsilon$ directly) and fits a second-stage Ridge, Random Forest,
+or XGBoost model on $z_{i,t}$; to keep the second stage from memorizing a backbone that has overfit the same data, we
+cross-fit it: the backbone is trained on the first 70\% of each training window, the second-stage model on the last
+30\% (after a 3-day purge between the two). MRBL instead trains the backbone with three simultaneous targets
+$[\varepsilon, |r_{t+3}|, \mathrm{RV}_3]$ (return sign, return magnitude, 3-day realized volatility) and feeds its
+three predictions plus a ticker indicator to a shallow decision tree or Ridge. Both learners average 5 random seeds
+and use reduced unit sizes (32/16/32 for the BiLSTM/fusion/dense layers) relative to the original paper's larger
+network, because a model of the original size overfits easily on the data volumes available to us for a weak target.
+We do not use SMOTE, which the original paper applies for class imbalance, since our task is regression, not
+classification. An embedding variant additionally appends the first 16 PCA components of the daily-mean MiniLM
+embedding (Section~\ref{sec:embeddings}), fit per fold on that fold's training dates only; this variant's seed
+ensemble is incomplete for $k=5,20$ (3 of 5 planned seeds), so we report it only at the seed level (repository
+report).
+
+\subsubsection{Metaheuristic-tuned TabNet}
+Following \cite{razavi2024tabnet}, we fit a single TabNet~\cite{arik2021tabnet} model by \emph{early fusion}: Model~A's
+output, price-based features, and the Reddit and news features of Section~\ref{sec:data-text} are concatenated into
+one 31-dimensional input per (ticker, day), rather than combined only after each sub-model predicts separately. Seven
+TabNet hyperparameters are tuned by the hunger games search (HGS) metaheuristic~\cite{yang2021hgs}, with a
+random-search control using the same evaluation budget (60 trials each), since the original paper reports only the
+tuned result without an equal-budget baseline. We also compute TabNet's learned attention-mask share for the Reddit
+feature group, with a placebo control in which Reddit features are circularly shifted in time per ticker (destroying
+any genuine alignment with price while preserving their marginal distribution), to test whether the mask reflects real
+signal or merely the fraction of input dimensions Reddit occupies.
+
+\subsubsection{Dynamic ensemble selection (DES)}
+\label{sec:des}
+Adapting \cite{juraev2026visiondes} to regression, for each test row we retrieve the $K=100$ nearest past rows
+whose 3-day outcome is already known (up to $t-4$), using the 11 daily text features of Section~\ref{sec:data-text}.
+With kernel weights
+$s_j = \exp(-d_j^2/h^2)$, $h$ the median neighbor distance, the competence of candidate model $m$ is
+\begin{equation}
+  c_m = \frac{\sum_j s_j\, e_{mj}^2}{\sum_j s_j}, \qquad
+  e_{mj} = (\hat\varepsilon_{mj} - \varepsilon_j) - \overline{(\hat\varepsilon - \varepsilon)}_{\cdot, t_j},
+\end{equation}
+where the second term removes the same-day cross-sectional mean. The three most competent models are combined with
+$w_m \propto \exp\!\big(-(c_m - c_{\min})/\sigma_c\big)$. The nine candidates are eight learners from the sequence/Prophet
+comparison (Table~\ref{tab:rounds}, last row; hyperparameter-search run; RNN, LSTM, GRU and
+Prophet~flat/linear~\cite{taylor2018prophet}, and its Ridge, XGBoost and MLP baselines), all trained on the 11-feature
+news+Reddit input (seeded models averaged over five seeds), plus an $A$-only candidate ($\hat\varepsilon \equiv 0$);
+models are not retrained, only their stored predictions are combined. We compare DES against four controls using the same
+selection-and-combination rule but a different reference set: a simple unweighted average of all nine candidates,
+static selection from the whole reference pool, selection restricted to the most recent 60 trading days, and random
+(rather than nearest-neighbor) reference rows (five random seeds). Our pre-registered success criterion required the
+95\% interval of $\Delta\IC$ to exclude zero against all three of Model~A alone, the simple average, and random
+neighbors. An earlier version of this experiment used its own 8 features (4 per source) instead of the 11 used here, for
+both the candidate models and the neighbor search; results against the simple controls differ between the two
+versions (Table~\ref{tab:adapted} footnote).
+
+\subsubsection{Conditional (subgroup) analysis}
+We take the 16 embedding methods of Section~\ref{sec:embeddings} (the only experiment with row-level predictions
+saved) and split test days into 28 conditions: three earnings-announcement windows (3 trading days before, 3 after,
+and other days, relative to the first close at which a report is reflected in price), mention-volume spikes vs.\
+normal days (robust $z \ge 2$ against the trailing 60 days, separately for news and Reddit), each of the 10 tickers,
+two sector groups (6 semiconductor vs.\ 4 hyperscaler names), each calendar year, and three terciles of trailing
+20-day market volatility --- $16 \times 28 = 448$ tests, each assessed by BH-FDR~\cite{benjamini1995} at $q<0.1$
+rather than an uncorrected $p<0.05$. Following \cite{juraev2022des}, whose multilayer dynamic ensemble for ICU
+mortality motivated our interest in DES (Section~\ref{sec:des}), we also test the premise that different methods are
+better in different conditions: using only the first half of the test period we pick the best method per condition,
+apply that per-condition choice to the \emph{second} half, and compare it to simply fixing the single best method from
+the full-period average. Following \cite{bashir2026trustworthy}'s subgroup-disparity framework, we additionally test
+whether performance gaps \emph{between} conditions (e.g.\ semiconductor vs.\ hyperscaler) exceed what chance alone
+would produce.
+
+% ===========================================================================
+\section{Experimental Protocol}
+\label{sec:protocol}
+% 분량 목표: 0.4쪽. 모든 실험 공통.
+\begin{itemize}
+  \item \textbf{Walk-forward splits.} Five expanding-window blocks; the first 40\% of days are training-only;
+        866 test days (2023-04-19 -- 2026-09-30). Training ends 3 trading days before each test block (purge),
+        because 3-day returns overlap \cite{lopezdeprado2018}.
+  \item \textbf{Dev/holdout.} From round 1, the first four test blocks (2023-04-19 -- 2026-01-21) are \emph{dev} and the last block
+        (2026-01-22 -- 2026-09-30) is \emph{holdout}.
+  \item \textbf{Hyperparameters} are chosen on the last 20\% of each training window (with purge), never on test days.
+  \item \textbf{Inference.} $t$-statistics use $n/3$ effective samples; 95\% intervals of $\Delta\IC$ use a circular block bootstrap \cite{politis1992}
+        (block 5 days, 2{,}000 resamples). The standard error of $\Delta\IC$ is $\approx 0.010$, so $\Delta\IC \gtrsim 0.02$ is needed for significance.
+  \item \textbf{Pre-registration.} From round 2, design, primary metric, and decision rule were committed to the repository before each run.
+  \item \textbf{Multiplicity.} SPA test \cite{hansen2005spa} with simultaneous bounds over all stored configurations; BH-FDR for subgroup tests.
+\end{itemize}
+The SPA test ($p=0.976$) covers the 226 configurations saved through the sentiment/embedding exploration rounds
+(Table~\ref{tab:rounds}); the three methods adapted from the advisor's prior work (Section~\ref{sec:adapted}) were run
+afterward, on partly different evaluation windows (DES uses 693 of the 866 test days), and are not included in that
+test. We report them separately (Table~\ref{tab:adapted}) rather than re-running SPA over a non-comparable mixed set.
+
+% ===========================================================================
+\section{Results}
+\label{sec:results}
+% 분량 목표: 2쪽. 표 4~5개 + 그림 1~2개. 서사 순서대로.
+
+\subsection{Baseline and embedding representations}
+Table~\ref{tab:baseline} summarizes our first two Model~B attempts. The initial FinBERT baseline (PR\,\#16: nine
+source$\times$learner combinations, single seed, no hyperparameter search, no bootstrap interval computed) never
+distinguishes $\varepsilon$ IC from zero ($|t|<1.2$ for all nine), and its best combination (Reddit, XGBoost, final IC
+$0.0398$) is statistically indistinguishable from Model~A alone (0.0387). Replacing the single FinBERT polarity score
+with sentence embeddings (PR\,\#17, 16 source$\times$method combinations, Section~\ref{sec:embeddings}) raises the
+best point estimate to $\Delta\IC=+0.0099$, but every one of the 16 intervals still includes zero.
+
+\begin{table}[t]
+\caption{Baseline sentiment (FinBERT $\to$ Ridge/XGBoost/MLP) and embedding representations (866 test days;
+embedding rows show block-bootstrap 95\% CIs). Model~A alone: IC $=0.0387$ ($t=1.90$).}
+\label{tab:baseline}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}llrl@{}}
+\toprule
+Source & Method & Final IC & $\Delta\IC$ [95\% CI] \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{Initial FinBERT baseline (PR\,\#16; single seed, no CI)}} \\
+News        & Ridge                       & 0.0345 & $-0.0042$ \\
+News        & XGBoost                     & 0.0322 & $-0.0065$ \\
+News        & MLP                         & 0.0314 & $-0.0073$ \\
+Reddit      & Ridge                       & 0.0373 & $-0.0014$ \\
+Reddit      & XGBoost (best of 9)         & 0.0398 & $+0.0011$ \\
+Reddit      & MLP                         & 0.0363 & $-0.0024$ \\
+News+Reddit & Ridge                       & 0.0331 & $-0.0056$ \\
+News+Reddit & XGBoost                     & 0.0316 & $-0.0071$ \\
+News+Reddit & MLP                         & 0.0273 & $-0.0114$ \\
+\midrule
+\multicolumn{4}{@{}l}{\textit{Embedding representations (PR\,\#17; 5 of 16 methods)}} \\
+News        & FinBERT $\times\beta$       & 0.0403 & $+0.0017$ [$-0.0067$, $+0.0099$] \\
+News        & Embedding + MLP             & 0.0434 & $+0.0047$ [$-0.0075$, $+0.0169$] \\
+Reddit      & FinBERT $\times\beta$       & 0.0376 & $-0.0010$ [$-0.0040$, $+0.0020$] \\
+Reddit      & Definition sim.\ [c]        & 0.0459 & $+0.0072$ [$-0.0007$, $+0.0151$] \\
+News+Reddit & Emb.\ + Ridge (best) & 0.0486 & $+0.0099$ [$-0.0064$, $+0.0263$] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Systematic exploration}
+Across the seven rounds in Table~\ref{tab:rounds} (234 configurations), no configuration's development-set gain
+survived on its held-out block: every round's best \emph{dev} configuration either reversed sign on \emph{holdout} or,
+where it stayed positive, fell below the detection threshold of Section~\ref{sec:protocol}. Round~D1's fine-tuned
+SocBERT scorer markedly improved Reddit polarity classification accuracy (0.548 $\rightarrow$ 0.683 against a small
+hand-labeled sample) and gave the single highest final IC among the direction-target rounds (0.0472), but its
+$\Delta\IC$ interval ($+0.0085$ [$-0.0075,+0.0244$]) still includes zero, and the aggregate test in
+Section~\ref{sec:results-mechanism} shows it does not survive correction for the number of configurations tried.
+A dedicated sequence/Prophet comparison (15 configurations, last row of Table~\ref{tab:rounds}), evaluated on all 866
+test days with and without hyperparameter search, found no configuration whose $\Delta\IC$ interval was above zero in
+either run; the best in the search run (news, Prophet linear) was indistinguishable from Model~A ($\Delta\IC +0.0008$
+[$-0.0237,+0.0252$]), and 6 of 15 (search) and 9 of 15 (no search) were significantly \emph{below} it.
+
+\begin{table*}[t]
+\caption{Exploration rounds (direction target unless noted). $\Delta\IC$ relative to Model~A.}
+\label{tab:rounds}
+\centering
+\small
+\begin{tabular}{@{}p{2.6cm}rp{5.4cm}p{5.4cm}l@{}}
+\toprule
+Round & Configs & What changed & Representative result & Verdict \\
+\midrule
+Seq./sentiment heads & 52 & FinBERT vs SocBERT heads; Ridge, XGB, MLP, RNN, LSTM, GRU, Prophet & best IC 0.0405, $\Delta\IC +0.0018$ [$-0.013$, $+0.017$] & no gain \\
+Round 1 & 60 & cross-sectional target, $\lambda$/rank combination, change/dispersion features & dev best $+0.0047 \rightarrow$ holdout $-0.0249$ & no gain \\
+Wrap-up & 12 & ranking loss, model and sentiment-source ensembles & best $\Delta\IC +0.0010$; dev best $\rightarrow$ holdout $-0.0105$ & no gain \\
+Round 2 & 68 & recency weighting, rolling windows, tuning, event gating & dev $+0.0046 \rightarrow$ holdout $-0.0153$ & no gain \\
+D1 & 10 & fine-tuned SocBERT sentiment & IC 0.0472, $\Delta\IC +0.0085$ [$-0.0075$, $+0.0244$] & no gain \\
+Round 3 & 32 & subreddit split, author hit-rate weighting & holdout $-0.0013$, $-0.0047$ & no gain \\
+Round 4 ($|\varepsilon|$) & 8 & magnitude target; Reddit on top of price controls & vol.\ IC dev $+0.0040$ [$-0.0053$, $+0.0137$] & no gain \\
+Seq./Prophet (FinBERT features) & 15 & RNN/LSTM/GRU/Prophet flat/linear re-run on the news (6), Reddit (5) and combined (11) features of Section~\ref{sec:data-text}, with and without hyperparameter search & best (search; news, Prophet linear) IC 0.0395, $\Delta\IC +0.0008$ [$-0.0237$, $+0.0252$]; significantly negative: 6/15 (search), 9/15 (no search) & no gain \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\subsection{Methods adapted from prior work}
+\label{sec:results-adapted}
+None of the three advisor-paper-derived methods exceeds Model~A's IC by a margin whose 95\% interval excludes zero
+(Table~\ref{tab:adapted}). The hybrid BiLSTM's best second-stage learner (DFBL with a Random Forest head, $\Delta\IC
++0.0147$ [$-0.0055,+0.0348$]) does not beat a simple tabular control given the same ticker-identity information
+($\Delta\IC +0.0155$ [$+0.0003,+0.0301$]), and that control's own gain does not replicate when news and Reddit are
+checked separately (as low as $+0.0027$) or across the earlier/later half of the test period; we therefore do not read
+it as evidence of a working BiLSTM time-dynamics effect. The metaheuristic-tuned TabNet has a lower direction IC than
+Model~A alone ($-0.0048$ vs.\ $0.0387$) and is significantly worse than its own untuned default on the magnitude target
+(volatility IC $0.2916$ vs.\ $0.3083$; difference $-0.0167$ [$-0.031,-0.002$]), so tuning helped only on the tuning
+window; its
+attention mask assigns the Reddit feature group an importance share (0.47) that matches a placebo control with no real
+Reddit information (also 0.47) and tracks only the fraction of input dimensions that are Reddit features (15/31
+$\approx$48\%), so the mask does not indicate genuine feature use. Dynamic ensemble selection illustrates version
+sensitivity directly: with its own 8 features (4 per source) it beat the simple-average and random-neighbor controls,
+though not Model~A, but re-run with the 11 features of Section~\ref{sec:data-text} (for both its candidates and
+neighbor search), it no longer beats \emph{any} comparison, including the uninformative controls. In both versions,
+the models it selects have on average the same realized error as the full candidate pool (ratio 0.998 and 1.000), so
+selection adds nothing beyond what averaging would; the two versions were not tested against each other.
+
+\begin{table*}[t]
+\caption{Methods adapted from the advisor's prior work}
+\label{tab:adapted}
+\centering
+\small
+\begin{tabular}{@{}p{4.2cm}p{9.2cm}p{3.6cm}@{}}
+\toprule
+Method & Result & Verdict \\
+\midrule
+BiLSTM (head), $k=10$       & $\Delta\IC +0.0024$ [$-0.0022$, $+0.0068$] & n.s. \\
+BiLSTM + DFBL-RF, $k=10$    & $\Delta\IC +0.0147$ [$-0.0055$, $+0.0348$] & n.s.; tabular control higher \\
+TabNet + HGS (direction)    & IC $-0.0048$ (Model~A: 0.0387); tuned worse than default on magnitude target & n.s.; tuning overfits \\
+DES$^{\ddagger}$ (11 features, primary) & $\Delta\IC -0.0028$ [$-0.0167$, $+0.0113$]; vs.\ simple average $+0.0072$ [$-0.0018$, $+0.0166$], vs.\ random neighbors $+0.0063$ [$-0.0024$, $+0.0147$] & n.s.\ (point estimate below A) \\
+DES (earlier 8-feature version) & $\Delta\IC +0.0096$ [$-0.0030$, $+0.0224$]; beat simple average and random neighbors & n.s.\ vs.\ A \\
+Conditional analysis        & 0 / 448 tests at FDR $q<0.1$; per-condition best method not stable across test halves & none \\
+\bottomrule
+\multicolumn{3}{@{}p{17cm}}{\footnotesize $^{\ddagger}$Both DES versions are evaluated on folds 1--4 (693 days), where
+Model~A IC $=0.0359$. Replacing the earlier version's 8 features (4 per source) with the 11 features of
+Section~\ref{sec:data-text} reverses the comparison against the simple controls (Section~\ref{sec:discussion-why}); we
+report the 11-feature version as our primary result because it uses the standard feature set of
+Section~\ref{sec:data-text}.}
+\end{tabular}
+\end{table*}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/model_b_temporal_delta_ic.png}
+\caption{$\Delta\IC$ with 95\% confidence intervals for the hybrid-BiLSTM controls and candidate learners
+(Section~\ref{sec:adapted}), reproduced from the repository report. Intervals crossing the dashed zero line are
+statistically indistinguishable from Model~A alone.}
+\label{fig:forest}
+\end{figure}
+
+\subsection{Aggregate test and mechanism}
+\label{sec:results-mechanism}
+Round~6 re-examined the 226 direction-target configurations from the exploration rounds as a whole (the magnitude
+experiment of round~4 and the methods of Section~\ref{sec:adapted}, which came later, are evaluated separately). A
+superior-predictive-ability (SPA) test~\cite{hansen2005spa} over all 226 gives $p=0.976$ for the null that none beats
+Model~A; the simultaneous 98.75\%-confidence upper bound on $\Delta\IC$ across all of them is $+0.055$, driven by a
+single noisy configuration (standard error 0.022) --- restricted to our pre-registered final candidate alone, the
+simultaneous bound tightens to $+0.040$. Two pre-registered lead--lag tests explain why. Reddit sentiment's
+cross-sectional IC with the \emph{past} 3-day return ($+0.087$) is far larger than with the \emph{next} 3-day return
+($-0.003$; contrast $+0.090$, 98.75\% CI $[+0.049,+0.131]$), and the same pattern holds for mention volume against
+past vs.\ future absolute return ($+0.148$ vs.\ $+0.057$; contrast $+0.091$ [$+0.057,+0.123$]). In round~4, Reddit
+features alone predict the \emph{magnitude} of Model~A's error reasonably well (volatility IC $0.159$), but adding
+them on top of price-based controls (Model~A's predictive-interval width and trailing realized volatility) raises
+that volatility IC only marginally ($0.3115 \rightarrow 0.3167$), indicating the information Reddit carries about
+error size is largely already contained in price history.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/model_b_embedding_delta_ic_full.png}
+\caption{$\Delta\IC$ with 95\% confidence intervals for the 16 embedding-based Model~B representations
+(Section~\ref{sec:embeddings}, Table~\ref{tab:baseline}), reproduced from the repository report.}
+\label{fig:embedding}
+\end{figure}
+
+% ===========================================================================
+\section{Discussion}
+\label{sec:discussion}
+\subsection{Why text did not help}
+\label{sec:discussion-why}
+Three observations together explain the null result. First, Reddit sentiment and mention volume track recent price
+moves rather than leading them (Section~\ref{sec:results-mechanism}); a signal that mostly restates what the market
+has already done cannot improve a ranking that is itself based on price. Second, Model~A appears to carry rank
+information without carrying scale information: a cross-sectional regression of its predicted return on the realized
+return gives a near-zero, slightly negative slope ($\beta \approx -0.008$), so adding a text-based $\hat\varepsilon^B$
+of comparable or larger scale can disturb a ranking that was otherwise informative, rather than correct it. Third,
+every exploration round showed the signature of selection bias: the best \emph{dev} configuration did not hold up on
+the untouched \emph{holdout} block, consistent with many configurations converging on the same near-zero effect by
+chance rather than sharing a real signal. The dynamic ensemble selection reversal (Table~\ref{tab:adapted}) is a
+fourth, narrower instance of the same risk: a single run's apparent win over simple averaging did not survive a change
+to the input features, which is why we report both versions rather than only the favorable one.
+
+\subsection{Relation to prior positive findings}
+Our finding that message-board activity relates more to recent/concurrent price action than to future returns is
+consistent with Antweiler and Frank's~\cite{antweiler2004} original observation that message volume predicts
+volatility more reliably than direction. It is less consistent, at face value, with the architectures we adapted from
+our advisor's prior work, which reported large gains from the same general approach (hybrid BiLSTM, metaheuristic-tuned
+TabNet) in their original domains. We attribute part of the difference to evaluation design rather than to the
+architectures themselves: \cite{abuhmed2021kbs} and \cite{razavi2024tabnet} evaluate on randomly split, non-time-ordered
+data, where a model can implicitly use information that would not have been available at prediction time in a real
+deployment, whereas our purged walk-forward evaluation (Section~\ref{sec:protocol}) is designed specifically to
+exclude that advantage. This does not mean the original results are wrong in their own setting, but it does mean a
+gain reported under random splitting should not be assumed to transfer to a time-ordered forecasting task without
+re-testing under a leakage-safe protocol.
+
+\subsection{Limitations}
+Our evaluation covers ten large, heavily discussed AI-sector stocks and a single 3-day horizon; results may differ for
+less-covered tickers or longer horizons. We evaluate only one Model~A (Chronos-2); a stronger or differently-biased
+base forecaster could change how much room is left for a residual model to add value. Our Reddit text is in English
+from seven U.S.-centric investing subreddits dominated by r/wallstreetbets (85\% of volume in a pilot period), which
+may not represent investor sentiment in general or non-English/non-U.S.\ discussion. FinBERT shows a measurable
+positivity bias and systematically misreads some options-trading slang common on these subreddits (e.g., posts
+mentioning only \emph{calls} score lower on average than posts mentioning only \emph{puts}). Several models were
+trained at reduced size to fit free-tier Google Colab GPU/time budgets, which may understate what a larger model
+could achieve. The embedding-based BiLSTM's seed ensemble is incomplete for $k=5,20$ (3 of 5 planned seeds); we report
+it at the seed level only. Finally, with 866 test days the 95\% interval half-width for
+$\Delta\IC$ is on the order of $\pm0.01$--$0.02$ (wider still for the 693-day DES evaluation), so a true effect smaller
+than that is not detectable with this sample regardless of method.
+
+% ===========================================================================
+\section{Implementation and Reproducibility}
+\label{sec:implementation}
+% 수업 템플릿의 Technical Stacks / Code snapshots / Debugging and Testing 요구를 연구팀 형식으로 축약.
+The pipeline is implemented in Python (pandas, scikit-learn, PyTorch, Hugging Face Transformers, sentence-transformers,
+XGBoost~\cite{chen2016xgboost}, pytorch-tabnet, Prophet~\cite{taylor2018prophet}); FinBERT scoring, SocBERT
+fine-tuning, and Chronos-2/TimesFM-3.0 inference ran on Google Colab (free-tier T4 GPUs). The repository
+(\url{https://github.com/kunghun-jeong/Capstone-design}) uses a feature-branch pull-request workflow with review
+before merging to \texttt{main}, a pytest unit test suite (177 tests at the time of writing, including synthetic-data
+leakage checks for each walk-forward implementation), and GitHub Actions CI on every pull request. From round~2
+onward, each experiment's design, primary metric, and decision rule were committed to the repository \emph{before}
+running it (pre-registration), and aggregate result tables are checked in under \texttt{reports/}. Raw news and
+Reddit text are not redistributed with this report, for licensing and privacy reasons; only derived ticker-day
+features and aggregate metrics are released.
+
+% ===========================================================================
+\section{Conclusion and Future Work}
+Under a leakage-controlled, pre-registered evaluation spanning more than 230 Model~B configurations, we find no
+reliable evidence that news or Reddit text improves a Chronos-2-based return forecast for ten AI-sector stocks, and we
+trace this null result to a specific mechanism: the text signals we constructed mostly follow price rather than lead
+it, and the volatility information they do carry is largely redundant with price-based controls. Two concrete next
+steps follow directly from this work. First, our pre-registered final candidate (fine-tuned SocBERT sentiment,
+rolling 504-day XGBoost) will be checked once, without modification, on the out-of-sample window 2026-10-01 to
+2027-03-31 (and again on 2027-04-01 to 2027-09-30 if data permit); because this window was fixed before the candidate
+was chosen, it is not subject to the selection bias documented in Section~\ref{sec:results}. Second, given that text
+carries more information about error \emph{magnitude} than direction (round~4), a natural follow-up is to target
+volatility or position-sizing directly rather than directional return, and to examine whether the timing of posts
+within a trading day, rather than only the trading day itself, changes the lead--lag relationship we observe.
+
+% ===========================================================================
+\section*{Team Contributions}
+% 수업 템플릿 요구(이름·학번·역할). 역할 초안 = git 커밋 작성자 + Bi-Weekly Report 2 + 최종 제출 분담
+% 역할 문구는 최종 발표 대본(Team6_Final_Presentation_Script_FINAL)의 팀원 소개를 따름.
+\begin{center}
+\footnotesize
+\begin{tabular}{@{}llp{4.2cm}@{}}
+\toprule
+Name & Student ID & Role \\
+\midrule
+Kunghun Jeong  & 2024313616 & News preprocessing (noise filter, FinBERT scoring) and the Model~B framework; sentence-embedding and hybrid BiLSTM experiments; technical report \\
+Junggil Kim    & 2022316105 & Alpaca news and Reddit pipelines; follow-up exploration rounds (SocBERT fine-tuning, TabNet+HGS) and the final statistical tests; presentation slides \\
+Dahye Guk      & 2024315748 & Model~A notebook; LLM labeling pilot; conditional (subgroup) tests; presentation slides \\
+Minkyoung Seo  & 2021315811 & Massive news, market data and Model~A forecasts; sequence/Prophet models and dynamic ensemble selection; demo \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section*{Acknowledgment}
+We thank our advisor, Prof.\ Tamer Abuhmed, for suggesting the architectures in Section~\ref{sec:adapted} and for
+feedback throughout the project, and TA Jaebin Lee for course logistics.
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

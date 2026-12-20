@@ -1,0 +1,9 @@
+# LaTeX build artifacts (keep sources only)
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.pdf
